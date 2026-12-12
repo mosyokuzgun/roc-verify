@@ -26,6 +26,9 @@
   .chk { display:flex; gap:8px; font-size:14px; padding:3px 0; } .chk i { font-style:normal; width:18px; flex:none; }
   .y { color:var(--ok); } .n { color:var(--bad); } .q { color:var(--warn); }
   textarea { width:100%; min-height:90px; background:transparent; color:var(--tx); border:1px solid var(--line); border-radius:12px; padding:10px; font:13px ui-monospace,monospace; }
+  button.map { background:transparent; color:var(--pri); border:1px solid var(--line); padding:6px 12px; font-size:13px; }
+  .official { font-size:13px; color:var(--mut); margin:-10px 0 16px; } .official b { color:var(--tx); }
+  .fake { background:var(--bad); color:#fff; border-radius:14px; padding:12px; margin-bottom:14px; font-weight:600; }
   button, label.btn { display:inline-block; background:var(--pri); color:#0E1014; border:0; border-radius:999px; padding:10px 18px; font-weight:600; font-size:15px; cursor:pointer; margin:8px 8px 0 0; }
   label.btn { background:transparent; color:var(--pri); border:1px solid var(--line); }
   a { color:var(--pri); } details summary { cursor:pointer; color:var(--mut); }
@@ -35,6 +38,8 @@
 <body>
 <main>
   <header><b>Roc</b><span>Rapor doğrulama</span></header>
+  <div class="official">Resmi adres: <b>mosyokuzgun.github.io/roc-verify</b> · Adres çubuğunda bu yazmıyorsa sonuca güvenmeyin.</div>
+  <div id="fake"></div>
   <div id="out"></div>
 
   <div class="card">
@@ -50,6 +55,7 @@
       <summary>Nasıl çalışır?</summary>
       <p class="mut">Roc, raporu oluşturduğu telefonun güvenli bölgesindeki, dışarı çıkarılamayan bir anahtarla imzalar. Bu sayfa imzayı tarayıcınızda kontrol eder; içerik bağlantının <code>#</code> kısmında durduğu için hiçbir sunucuya gönderilmez. Sayfa internetsiz de çalışır.</p>
       <p class="mut"><b>İmza geçerli</b>: Bu içerik o anahtarla imzalandıktan sonra değişmedi. PDF'teki bilgiler burada gördüklerinizle aynı olmalı; değilse PDF sonradan düzenlenmiştir.</p>
+      <p class="mut"><b>Kısmen / tam doğrulama</b>: Yalnızca QR okutulursa içeriğin değişmediği görülür (kısmen). Ham veri dosyası da yüklenirse anahtarın resmi Roc uygulamasına ait olduğu da kanıtlanır (tam). PDF ayrıca dijital imzalıdır; Adobe Reader gibi programlar sonradan yapılan değişikliği kendiliğinden bildirir.</p>
       <p class="mut"><b>Anahtar sertifikası</b> (yalnızca ham veri dosyasıyla): Anahtarın Google sertifikalı güvenli donanımda, resmi Roc uygulaması tarafından üretildiğini gösterir. Böylece başka bir programla hazırlanmış sahte raporlar ayırt edilir.</p>
       <p class="mut"><b>Zaman damgası</b> (isteğe bağlı): Roc her gece günün kayıtlarının parmak izini (konum içermez) DigiCert'in zaman damgası servisine imzalatır. Bu, kayıtların sonradan, örneğin raporu hazırlarken, uydurulmadığını gösterir.</p>
       <p class="mut"><b>Sınırlar</b>: İmza, kaydın telefonda üretildiğini ve değiştirilmediğini gösterir; konumun gerçek olduğunu tek başına kanıtlamaz. Roc, sahte konum uygulamalarından gelen kayıtları işaretler. Resmi belge değildir.</p>
@@ -76,7 +82,7 @@ function render(r) {
   h += !r.sigOk ? `<h1>Doğrulanamadı</h1><div class="mut">İçerik değiştirilmiş ya da bu bir Roc raporu değil.</div>`
      : c && !c.ok ? `<h1>İmza geçerli, anahtar doğrulanamadı</h1><div class="mut">İçerik değişmemiş, ama anahtarın resmi Roc uygulamasından geldiği kanıtlanamadı.</div>`
      : c ? `<h1>Doğrulandı</h1><div class="mut">İçerik değişmemiş; anahtar Google sertifikalı donanımda, resmi Roc uygulamasıyla üretilmiş.</div>`
-     : `<h1>İmza geçerli</h1><div class="mut">İçerik imzalandıktan sonra değişmemiş. Anahtarın kaynağını görmek için ham veri dosyasını yükleyin.</div>`;
+     : `<h1>Kısmen doğrulandı</h1><div class="mut">İçerik imzalandıktan sonra değişmemiş. Ancak imzanın resmi Roc uygulamasından geldiği henüz kanıtlanmadı: raporla birlikte gelen ham veri dosyasını (.roc.txt) aşağıdan yükleyin.</div>`;
   h += `</div></div>`;
   if (!r.sigOk) { $("#out").innerHTML = h; return; }
 
@@ -86,13 +92,26 @@ function render(r) {
     h += `<div class="stop"><b>${esc(s.name)}</b>`;
     if (p.at) h += `<div class="big">${esc(hm(p.at.at))}</div><div class="mut">En yakın kayıtlar: ${esc([p.at.before, p.at.after].filter((x) => x && x !== "-").map(hms).join(" · ") || "–")}</div>`;
     h += `<div>${s.to && s.to !== "-" ? esc(hm(s.from) + " – " + hm(s.to)) : (kv.tur === "gecis" ? "Geçiş " : "Varış ") + esc(hm(s.from))}</div>`;
-    h += `<div class="mut">${esc(s.lat)}, ${esc(s.lon)} · ±${esc(s.acc)} m · ${esc(s.n)} kayıt · <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${encodeURIComponent(s.lat)}&mlon=${encodeURIComponent(s.lon)}#map=17/${encodeURIComponent(s.lat)}/${encodeURIComponent(s.lon)}">haritada</a></div></div>`;
+    h += `<div class="mut">${esc(s.lat)}, ${esc(s.lon)} · ±${esc(s.acc)} m · ${esc(s.n)} kayıt </div><button class="map" data-lat="${esc(s.lat)}" data-lon="${esc(s.lon)}">Haritada göster</button></div>`;
   }
   for (const m of p.moves) h += `<div class="row"><span>Yolda</span><span>${esc(hm(m.from))} – ${esc(hm(m.to))} · ${esc(km(m.m))}</span></div>`;
   for (const g of p.hidden) h += `<div class="row"><span>Gizli bölge</span><span>${esc(hm(g.from))} – ${esc(hm(g.to))}</span></div>`;
   h += `</div><div class="card"><h2>Kayıt</h2>`;
   const mock = +(kv.sahte || 0);
   h += `<div class="chk"><i class="${mock ? "n" : "y"}">${mock ? "✕" : "✓"}</i><span>${mock ? mock + " kayıt sahte konum kaynağından geldi" : "Sahte konum uygulaması tespit edilmedi"}</span></div>`;
+  const src = (kv.kaynak || "").split("|").map(Number), clk = (kv.saat || "").split("|").map(Number);
+  if (kv.kaynak) {
+    const [rec, imp, unk] = src;
+    h += imp ? `<div class="chk"><i class="n">✕</i><span>${imp} kayıt içe aktarılmış (yedek ya da dosyadan); bunlar telefonda kaydedilmemiş olabilir</span></div>`
+      : unk ? `<div class="chk"><i class="q">!</i><span>${unk} kaydın kaynağı bilinmiyor (uygulamanın eski sürümünde kaydedilmiş)</span></div>`
+      : `<div class="chk"><i class="y">✓</i><span>Tüm kayıtlar bu telefonda kaydedildi</span></div>`;
+  }
+  if (kv.saat) {
+    const [chk, off, max] = clk;
+    h += !chk ? `<div class="chk"><i class="q">!</i><span>Telefon saati kontrol edilemedi</span></div>`
+      : off ? `<div class="chk"><i class="n">✕</i><span>${off} kayıtta telefon saati GPS/ağ saatinden ${Math.round(max / 60)} dk farklı; saat oynanmış olabilir</span></div>`
+      : `<div class="chk"><i class="y">✓</i><span>Telefon saati GPS/ağ saatiyle uyumlu</span></div>`;
+  }
   if (p.damga) {
     const st = r.stamp, tt = st && st.time ? st.time.toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : (p.damga.time || "").replace("T", " ").slice(0, 16);
     const good = st ? st.ok && p.damga.same : p.damga.same;
@@ -115,10 +134,21 @@ function render(r) {
   h += `<div class="row"><span>Anahtar</span><span>${esc(r.keyId)}</span></div>`;
   h += `<div class="row"><span>Kayıt özeti</span><span style="font-family:ui-monospace,monospace">${esc(kv.kayit || "")}</span></div></div>`;
   $("#out").innerHTML = h;
+  // Harita yalnızca istenince yüklenir (koordinat OpenStreetMap'e gider)
+  document.querySelectorAll("button.map").forEach((b) => b.onclick = () => {
+    const la = +b.dataset.lat, lo = +b.dataset.lon, d = 0.004;
+    const f = document.createElement("iframe");
+    f.src = `https://www.openstreetmap.org/export/embed.html?bbox=${lo - d},${la - d},${lo + d},${la + d}&marker=${la},${lo}`;
+    f.style.cssText = "width:100%;height:240px;border:0;border-radius:12px;margin-top:8px";
+    b.replaceWith(f);
+  });
   window.scrollTo(0, 0);
 }
 function fail(e) { $("#out").innerHTML = `<div class="card status bad"><div class="badge">✕</div><div><h1>Okunamadı</h1><div class="mut">${esc(e.message || e)}</div></div></div>`; }
 
+// Kopya sayfalara karşı: resmi adres değilse uyar (dosyadan açılan yerel kopya hariç)
+if (location.protocol !== "file:" && !(location.hostname === "mosyokuzgun.github.io" && location.pathname.startsWith("/roc-verify")))
+  $("#fake").innerHTML = '<div class="fake">Bu sayfa resmi doğrulama adresinde değil. Burada görünen sonuçlara güvenmeyin.</div>';
 if (!window.crypto || !crypto.subtle || !window.DecompressionStream) fail(new Error("Bu tarayıcı doğrulamayı desteklemiyor. Güncel bir Chrome, Safari ya da Firefox deneyin."));
 else if (location.hash.length > 10) RocVerify.fromFragment(location.hash).then(render, fail);
 $("#go").onclick = () => RocVerify.fromText($("#paste").value).then(render, fail);
