@@ -51,6 +51,7 @@
       <p class="mut">Roc, raporu oluşturduğu telefonun güvenli bölgesindeki, dışarı çıkarılamayan bir anahtarla imzalar. Bu sayfa imzayı tarayıcınızda kontrol eder; içerik bağlantının <code>#</code> kısmında durduğu için hiçbir sunucuya gönderilmez. Sayfa internetsiz de çalışır.</p>
       <p class="mut"><b>İmza geçerli</b>: Bu içerik o anahtarla imzalandıktan sonra değişmedi. PDF'teki bilgiler burada gördüklerinizle aynı olmalı; değilse PDF sonradan düzenlenmiştir.</p>
       <p class="mut"><b>Anahtar sertifikası</b> (yalnızca ham veri dosyasıyla): Anahtarın Google sertifikalı güvenli donanımda, resmi Roc uygulaması tarafından üretildiğini gösterir. Böylece başka bir programla hazırlanmış sahte raporlar ayırt edilir.</p>
+      <p class="mut"><b>Zaman damgası</b> (isteğe bağlı): Roc her gece günün kayıtlarının parmak izini (konum içermez) DigiCert'in zaman damgası servisine imzalatır. Bu, kayıtların sonradan, örneğin raporu hazırlarken, uydurulmadığını gösterir.</p>
       <p class="mut"><b>Sınırlar</b>: İmza, kaydın telefonda üretildiğini ve değiştirilmediğini gösterir; konumun gerçek olduğunu tek başına kanıtlamaz. Roc, sahte konum uygulamalarından gelen kayıtları işaretler. Resmi belge değildir.</p>
       <p class="mut">Kaynak kodu bu sayfanın deposundadır; dilediğiniz gibi inceleyebilir ya da indirip kendi bilgisayarınızda açabilirsiniz.</p>
     </details>
@@ -92,6 +93,14 @@ function render(r) {
   h += `</div><div class="card"><h2>Kayıt</h2>`;
   const mock = +(kv.sahte || 0);
   h += `<div class="chk"><i class="${mock ? "n" : "y"}">${mock ? "✕" : "✓"}</i><span>${mock ? mock + " kayıt sahte konum kaynağından geldi" : "Sahte konum uygulaması tespit edilmedi"}</span></div>`;
+  if (p.damga) {
+    const st = r.stamp, tt = st && st.time ? st.time.toLocaleString("tr-TR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : (p.damga.time || "").replace("T", " ").slice(0, 16);
+    const good = st ? st.ok && p.damga.same : p.damga.same;
+    const txt = !p.damga.same ? "Kayıtlar zaman damgasından sonra değişmiş"
+      : st ? (st.ok ? `Zaman damgası (DigiCert): günün kayıtları ${tt} itibarıyla vardı ve o zamandan beri değişmedi` : "Zaman damgası doğrulanamadı")
+      : `Zaman damgası: ${tt} (doğrulamak için ham veri dosyasını yükleyin)`;
+    h += `<div class="chk"><i class="${good ? (st ? "y" : "q") : "n"}">${good ? (st ? "✓" : "•") : "✕"}</i><span>${esc(txt)}</span></div>`;
+  }
   if (c) {
     const ck = (v, t, f) => `<div class="chk"><i class="${v ? "y" : "n"}">${v ? "✓" : "✕"}</i><span>${esc(v ? t : f)}</span></div>`;
     h += ck(c.google, "Anahtar sertifikası Google köküne bağlı", "Anahtar sertifikası Google köküne bağlı değil");

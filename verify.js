@@ -12,6 +12,11 @@ const RocVerify = (() => {
     "3f066e95cdd81f660fea133838fa67035d0124f0f0e88f7ec8a2771e87cd2a12": "Roc (doğrudan APK)",
   };
 
+  // Zaman damgası servislerinin kökleri (DigiCert Trusted Root G4)
+  const TSA_ROOTS = [
+    "MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAv+aQc2jeu+RdSjwwIjBpM+zCpyUuySE98orYWcLhKac9WKt2ms2uexuEDcQwH/MbpDgW61bGl20dq7J58soR0uRf1gU8Ug9SH8aeFaV+vp+pVxZZVXKvaJNwwrK6dZlqczKU0RBEEC7fgvMHhOZ0O21x4i0MG+4g1ckgHWMpLc7sXk7Ik/ghYZs06wXGXuxbGrzryc/NrDRAX7F6Zu53yEioZldXn1RYjgwrt0+nMNlW7sp7XeOtyU9e5TXnMcvak17cjo+A2raRmECQecN4x7axxLVqGDgDEI3Y1DekLgV9iPWCPhCRcKtVgkEy19sEcypukQF8IUzUvK4bA3VdeGbZOjFEmjNAvwjXWkmkwuapoGfdpCe8oU85tRFYF/ckXEaPZPfBaYh2mHY9WV1CdoeJl2l6SPDgohIbZpp0yt5LHucOY67m1O+SkjqePdwA5EUlibaaRBkrfsCUtNJhbesz2cXfSwQAzH0clcOP9yGyshG3u3/y1YxwLEFgqrFjGESVGnZifvaAsPvoZKYz0YkH4b235kOkGLimdwHhD5QMIR2yVCkliWzlDlJRR3S+Jqy2QXXeeqxfjT/JvNNBERJb5RBQ6zHFynIWIgnffEx1P2PsIV/EIFFrb7GrhotPwtZFX50g/KEexcCPorF+CiaZ9eRpL5gdLfXZqbId5RsCAwEAAQ==",
+  ];
+
   const te = new TextEncoder(), td = new TextDecoder();
   const subtle = (globalThis.crypto || {}).subtle;
 
@@ -123,6 +128,47 @@ const RocVerify = (() => {
     return res;
   }
 
+  const HASH_OID = { "2.16.840.1.101.3.4.2.1": "SHA-256", "2.16.840.1.101.3.4.2.2": "SHA-384", "2.16.840.1.101.3.4.2.3": "SHA-512" };
+  const RSA_BY_HASH = { "SHA-256": "1.2.840.113549.1.1.11", "SHA-384": "1.2.840.113549.1.1.12", "SHA-512": "1.2.840.113549.1.1.13" };
+  const EC_BY_HASH = { "SHA-256": "1.2.840.10045.4.3.2", "SHA-384": "1.2.840.10045.4.3.3", "SHA-512": "1.2.840.10045.4.3.4" };
+
+  /** RFC 3161 zaman damgası: imza, sertifika zinciri ve parmak izi kontrolü. */
+  async function checkStamp(tokB64, expectHex, roots = TSA_ROOTS) {
+    const tok = b64d(tokB64);
+    const sd = kids(kids(node(tok, 0))[1])[0]; const sdk = kids(sd);
+    const tst = content(kids(kids(sdk[2])[1])[0]);
+    const tk = kids(node(tst, 0));
+    const imprint = hex(content(kids(tk[2])[1]));
+    const gt = td.decode(content(tk[4]));
+    const time = new Date(Date.UTC(+gt.slice(0, 4), +gt.slice(4, 6) - 1, +gt.slice(6, 8), +gt.slice(8, 10), +gt.slice(10, 12), +gt.slice(12, 14)));
+    const certNode = sdk.find((x) => x.cls === 2 && x.num === 0);
+    const certs = certNode ? kids(certNode).map((c) => parseCert(bytes(c))) : [];
+    const si = kids(kids(sdk[sdk.length - 1])[0]);
+    const hash = HASH_OID[oid(kids(si[2])[0])];
+    const sa = si.find((x) => x.cls === 2 && x.num === 0);
+    const res = { time, match: imprint === expectHex, ok: false };
+    if (!sa || !hash) return res;
+    const attrs = bytes(sa); attrs[0] = 0x31; // imza SET olarak kodlanmış hali üzerinden
+    const md = kids(sa).map((a) => kids(a)).find((a) => oid(a[0]) === "1.2.840.113549.1.9.4");
+    const dig = new Uint8Array(await subtle.digest(hash, tst));
+    if (!md || !eq(content(kids(md[1])[0]), dig)) return res;
+    const sAlgOid = oid(kids(si[si.indexOf(sa) + 1])[0]);
+    const sig = content(si[si.indexOf(sa) + 2]);
+    const algFor = (spki) => sAlgOid === "1.2.840.113549.1.1.1" || sAlgOid.startsWith("1.2.840.113549")
+      ? RSA_BY_HASH[hash] : sAlgOid === "1.2.840.10045.2.1" ? EC_BY_HASH[hash] : sAlgOid;
+    let cur = null;
+    for (const c of certs) if (await verifySig(c.spki, algFor(c.spki), sig, attrs).catch(() => false)) { cur = c; break; }
+    if (!cur) return res;
+    // Zinciri köke kadar takip et
+    for (let step = 0; step < 5; step++) {
+      for (const r of roots) if (await verifySig(b64d(r), cur.sigAlg, cur.sig, cur.tbs).catch(() => false)) { res.ok = res.match; return res; }
+      let next = null;
+      for (const c of certs) if (c !== cur && await verifySig(c.spki, cur.sigAlg, cur.sig, cur.tbs).catch(() => false)) { next = c; break; }
+      if (!next) break; cur = next;
+    }
+    return res;
+  }
+
   async function checkSig(raw, sigB64, pubB64) {
     try {
       const key = await subtle.importKey("spki", b64d(pubB64), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
@@ -155,7 +201,10 @@ const RocVerify = (() => {
     const sig = get("imza"), pub = get("anahtar");
     if (!sig || !pub) throw new Error("İmza ya da anahtar eksik");
     const chain = Array.from(t.matchAll(/^sertifika:\s*(\S+)\s*$/gm), (m) => m[1]);
-    return { text: td.decode(raw), sigOk: await checkSig(raw, sig, pub), keyId: await keyId(pub),
+    const text = td.decode(raw);
+    const dl = (text.match(/^damga=([0-9a-f]{64})\|/m) || [])[1];
+    const stamp = get("damga") && dl ? await checkStamp(get("damga"), dl).catch(() => ({ ok: false })) : null;
+    return { text, stamp, sigOk: await checkSig(raw, sig, pub), keyId: await keyId(pub),
       chain: chain.length ? await checkChain(pub, chain).catch((e) => ({ ok: false, notes: ["Sertifika okunamadı: " + e.message] })) : null };
   }
 
@@ -168,11 +217,12 @@ const RocVerify = (() => {
       else if (k === "yol") out.moves.push({ from: f[0], to: f[1], m: +f[2] });
       else if (k === "gizli") out.hidden.push({ from: f[0], to: f[1] });
       else if (k === "an") out.at = { at: f[0], before: f[1], after: f[2] };
+      else if (k === "damga") out.damga = { hash: f[0], time: f[1], same: f[2] === "ayni" };
       else out.kv[k] = v;
     }
     return out;
   }
 
-  return { fromFragment, fromText, parsePayload, checkChain, _test: { parseCert, keyDescription } };
+  return { fromFragment, fromText, parsePayload, checkChain, checkStamp, _test: { parseCert, keyDescription } };
 })();
 if (typeof module !== "undefined") module.exports = RocVerify;
